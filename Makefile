@@ -1,34 +1,28 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 CC ?= cc
+MODULE_FLAGS = -ffreestanding -fno-builtin -fno-stack-protector -fno-tree-loop-distribute-patterns -mno-red-zone -mgeneral-regs-only -fcf-protection=none -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -nostdlib -Wl,-Bsymbolic,-z,defs,-z,noexecstack,-z,relro,-z,now,-z,nopack-relative-relocs,-z,max-page-size=4096
+ifneq ($(findstring -fsanitize=,$(CFLAGS)),)
+MODULE_FLAGS = -Wl,-z,defs
+endif
 CFLAGS ?= -O2 -march=x86-64 -mtune=generic
 COMMON_INCLUDE ?= Libraries/include
-OBJCOPY ?= objcopy
 BASE = -std=c11 -Wall -Wextra -Werror -I$(COMMON_INCLUDE)
 SRC = native/filesystems/sysv/sysv.c
-.PHONY: all firmware carrier check clean
+.PHONY: all check clean
 all: build/SYSV.so
 build/SYSV.so: $(SRC) Makefile
 	mkdir -p build
-	$(CC) $(BASE) $(CFLAGS) -fPIC -fvisibility=hidden -shared -Wl,-z,defs -o $@ $<
-firmware: build/firmware/SYSV.so
-build/firmware/SYSV.so: $(SRC) module/firmware/CMakeLists.txt Makefile
-	cmake -S module/firmware -B build/firmware -DCMAKE_C_FLAGS= -DCOMMON_INCLUDE_DIR="$(abspath $(COMMON_INCLUDE))"
-	cmake --build build/firmware
-	test "$$(nm -D --defined-only $@ | awk '{print $$3}')" = infiltrator_filesystem_api_v2
-	test -z "$$(nm -D --undefined-only $@)"
-carrier: all firmware
-	mkdir -p build/carrier
-	$(OBJCOPY) --add-section .infiltrator_boot=build/firmware/SYSV.so --set-section-flags .infiltrator_boot=readonly build/SYSV.so build/carrier/SYSV.so
-	$(OBJCOPY) --dump-section .infiltrator_boot=build/carrier/verify.elf build/carrier/SYSV.so build/carrier/verify-carrier.elf
-	cmp build/firmware/SYSV.so build/carrier/verify.elf
-	rm build/carrier/verify.elf build/carrier/verify-carrier.elf
+	$(CC) $(BASE) $(CFLAGS) -fPIC -fvisibility=hidden -shared $(MODULE_FLAGS) -o $@ $<
+ifeq ($(findstring -fsanitize=,$(CFLAGS)),)
+	bash tests/check-single-driver.sh $@
+endif
 build/test_sco_multilist: tests/sco_multilist.c Makefile
 	mkdir -p build
 	$(CC) $(BASE) $(CFLAGS) -o $@ $< -ldl
-check: carrier build/qualify_sysv build/test_sco_multilist
-	build/qualify_sysv ./build/carrier/SYSV.so --check
-	build/qualify_sysv ./build/firmware/SYSV.so --firmware
-	build/test_sco_multilist ./build/carrier/SYSV.so
+check: all build/qualify_sysv build/test_sco_multilist
+	build/qualify_sysv ./build/SYSV.so --check
+	build/qualify_sysv ./build/SYSV.so --firmware
+	build/test_sco_multilist ./build/SYSV.so
 clean:
 	rm -rf build
 
