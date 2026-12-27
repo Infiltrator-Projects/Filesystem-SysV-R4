@@ -273,6 +273,15 @@ static void maintenance(void){
     void *plan=NULL;OK(defrag->plan(v,"/move",0,&plan));assert(plan);
     uint64_t moved=0;OK(defrag->execute(v,plan,&moved));OK(defrag->verify(v,plan));defrag->release_plan(v,plan);
     payload(v,"/move",data,sizeof data);payload(v,"/alias",data,sizeof data);payload(v,"/blocker",part,sizeof part);
+    for(unsigned pass=0;pass<2;pass++){
+        OK(defrag->plan(v,"/",10,&plan));
+        OK(defrag->execute(v,plan,&moved));OK(defrag->verify(v,plan));
+        if(pass)assert(moved==0);
+        defrag->release_plan(v,plan);
+        OK(core->unmount(v));v=mount(&h);
+        payload(v,"/alias",data,sizeof data);payload(v,"/blocker",part,sizeof part);
+        native_oracle(&m,v);
+    }
     uint64_t errors=0;OK(vol->scrub(v,0,&errors));assert(!errors);native_oracle(&m,v);
     OK(core->unmount(v));v=mount(&h);payload(v,"/alias",data,sizeof data);check(v);
     OK(core->unmount(v));assert(!m.live);

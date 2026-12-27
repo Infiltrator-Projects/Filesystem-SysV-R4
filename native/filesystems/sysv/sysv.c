@@ -1501,8 +1501,14 @@ static int sync_impl(void *handle)
     return (v->host.capabilities&IFS_FS_HOST_READ_ONLY)?IFS_FS_OK:flush(v);
 }
 typedef struct {uint32_t logical,old;} RelocBlock;
-typedef struct {unsigned kind;uint64_t revision;uint32_t id,size,blocks,start;unsigned done;RelocBlock entries[];} Plan;
-static int plan_node(Volume *v,Node node,void **out,const uint8_t *free_map)
+typedef struct {unsigned kind;uint64_t revision;uint32_t id,size,blocks,start,gap;unsigned done;RelocBlock entries[];} Plan;
+static int free_tail(const Volume *v,const uint8_t *map,uint32_t at,uint32_t gap)
+{
+    if(at>v->blocks||gap>v->blocks-at)return 0;
+    for(uint32_t i=at;i<at+gap;i++)if(!(map[i/8]&(1u<<(i%8))))return 0;
+    return 1;
+}
+static int plan_node(Volume *v,Node node,void **out,const uint8_t *free_map,uint32_t policy)
 {
     *out=NULL;int rc;
     if(node.type!=IFS_FS_ENTRY_FILE)return IFS_FS_UNSUPPORTED;
@@ -1514,10 +1520,12 @@ static int plan_node(Volume *v,Node node,void **out,const uint8_t *free_map)
         if(b){if(!count)start=b;else if(b!=start+count)fragmented=1;count++;}
         i+=span;
     }
+    uint32_t gap=policy?count/10u+(count%10u!=0):0;
+    if(gap&&!free_tail(v,free_map,start+count,gap))fragmented=1;
     if(fragmented){
         start=0;uint32_t run=0;
         for(uint32_t b=v->first;b<v->blocks;b++){
-            if(!(free_map[b/8]&(1u<<(b%8))))run=0;else if(++run==count){start=b+1-run;break;}
+            if(!(free_map[b/8]&(1u<<(b%8))))run=0;else if(++run==count+gap){start=b+1-run;break;}
         }
         if(!start)return IFS_FS_NO_SPACE;
     }
@@ -1525,7 +1533,7 @@ static int plan_node(Volume *v,Node node,void **out,const uint8_t *free_map)
     Plan *p=v->host.allocate(v->host.context,sizeof(*p)+(size_t)count*(sizeof(RelocBlock)+v->block));
     if(!p)return IFS_FS_NO_MEMORY;
     *p=(Plan){.revision=v->revision,.id=e.node.id,.size=(uint32_t)e.node.tree.bytes,
-      .blocks=count,.start=start,.done=!fragmented};
+      .blocks=count,.start=start,.gap=gap,.done=!fragmented};
     uint8_t *data=(uint8_t*)(p->entries+count);uint32_t rank=0;
     for(uint64_t i=0;i<logical;){
         uint32_t b;uint64_t span;rc=physical_run(v,&e.node.tree,i,&b,&span);if(rc)break;
@@ -1618,7 +1626,8 @@ static int verify_one_impl(void *handle,void *plan)
         }else if(rank<p->blocks&&p->entries[rank].logical<i+span)return IFS_FS_CORRUPT;
         i+=span;
     }
-    return rank==p->blocks?IFS_FS_OK:IFS_FS_CORRUPT;
+    return rank==p->blocks&&free_tail(v,v->free_map,p->start+p->blocks,p->gap)?
+        IFS_FS_OK:IFS_FS_CORRUPT;
 }
 typedef struct {unsigned kind,count,done;uint64_t revision;Plan *files[];} VolumePlan;
 static void free_volume_plan(Volume *v,VolumePlan *p)
@@ -1629,13 +1638,13 @@ static void free_volume_plan(Volume *v,VolumePlan *p)
 static int plan_impl(void *handle,const char *path,uint32_t policy,void **out)
 {
     if(!out)return IFS_FS_INVALID;
-    *out=NULL;Volume *v=mounted(handle);if(!v||!path||policy)return IFS_FS_INVALID;
+    *out=NULL;Volume *v=mounted(handle);if(!v||!path||(policy!=0&&policy!=10))return IFS_FS_INVALID;
     if(v->plan)return IFS_FS_BUSY;
     if(v->bitmap_unknown)return IFS_FS_UNSUPPORTED;
     int rc=scan_ownership(v,1);if(rc)return rc;
     if(path[0]!='/'||path[1]){
         Entry e;rc=resolve(v,path,&e);if(rc)return rc;
-        return plan_node(v,e.node,out,v->free_map);
+        return plan_node(v,e.node,out,v->free_map,policy);
     }
     rc=check_namespace(v);if(rc)return rc;
     if(v->recovery)return IFS_FS_BUSY;
@@ -1654,9 +1663,16 @@ static int plan_impl(void *handle,const char *path,uint32_t policy,void **out)
         uint8_t raw[INODE];rc=rd(v,inode_at(v,id),raw,INODE);if(rc)break;
         if((u16(raw,v->be)&0170000u)!=0100000u)continue;
         Node node;rc=inode(v,id,&node);if(rc)break;
-        void *one=NULL;rc=plan_node(v,node,&one,free_map);if(rc)break;
+        void *one=NULL;rc=plan_node(v,node,&one,free_map,policy);if(rc)break;
         Plan *file=one;v->plan=NULL;
-        if(file->done){v->host.release(v->host.context,file);continue;}
+        /* A gap is excluded only from the in-memory placement map. The
+         * published native free list must still contain every gap block. */
+        for(uint32_t j=0;j<file->gap;j++){
+            uint32_t b=file->start+file->blocks+j;
+            free_map[b/8]&=(uint8_t)~(1u<<(b%8));
+        }
+        if(file->done&&!file->gap){v->host.release(v->host.context,file);continue;}
+        if(file->done){p->files[p->count++]=file;continue;}
         p->files[p->count++]=file;
         for(uint32_t k=0;k<file->blocks;k++){
             uint32_t b=file->entries[k].old;free_map[b/8]|=(uint8_t)(1u<<(b%8));
