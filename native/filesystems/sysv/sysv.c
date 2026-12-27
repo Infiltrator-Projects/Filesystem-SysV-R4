@@ -1018,8 +1018,8 @@ static int build_free(Volume *v,uint8_t *sb)
  * memory and mark the native superblock dirty durably before writing any
  * allocation or inode changes. On interruption refuse further access;
  * never describe an interrupted transaction as a clean volume. */
-typedef struct Change {struct Change *next;uint32_t b;uint8_t bytes[];} Change;
-typedef struct {Volume *v;Change *head;uint8_t *free;uint8_t sb[1024];} Tx;
+typedef struct Change {struct Change *next,*collision;uint32_t b;uint8_t bytes[];} Change;
+typedef struct {Volume *v;Change *head,**buckets;uint32_t count,capacity;uint8_t *free;uint8_t sb[1024];} Tx;
 static uint64_t inode_at(Volume *v,uint32_t id){return (uint64_t)2*v->block+(uint64_t)(id-1)*INODE;}
 static int tx_begin(Volume *v,Tx *t)
 {
@@ -1037,10 +1037,39 @@ static void tx_end(Tx *t)
 {
     if(!t->v)return;
     while(t->head){Change *p=t->head;t->head=p->next;t->v->host.release(t->v->host.context,p);}
+    if(t->buckets)t->v->host.release(t->v->host.context,t->buckets);
     if(t->free)t->v->host.release(t->v->host.context,t->free);
 }
 static Change *tx_find(const Tx *t,uint32_t b)
-{for(Change *p=t->head;p;p=p->next)if(p->b==b)return p;return NULL;}
+{
+    Change *p=t->buckets?t->buckets[b&(t->capacity-1u)]:t->head;
+    for(;p;p=t->buckets?p->collision:p->next)if(p->b==b)return p;
+    return NULL;
+}
+/* Preserve the publication order of the staged list. A separate index
+ * bounds lookup costs during indirect-block updates and inode scans. */
+static void tx_index(Tx *t,Change *add)
+{
+    const IfsFsHostRuntimeV2 *h=&t->v->host;
+    if(t->count>=32u&&!(t->count&(t->count-1u))&&t->count<=1048576u){
+        uint32_t capacity=2u*t->count;
+        Change **table=h->allocate(h->context,(size_t)capacity*sizeof(*table));
+        if(table){
+            zero(table,(size_t)capacity*sizeof(*table));
+            for(Change *p=t->head;p;p=p->next){
+                uint32_t key=p->b&(capacity-1u);
+                p->collision=table[key];table[key]=p;
+            }
+            if(t->buckets)h->release(h->context,t->buckets);
+            t->buckets=table;t->capacity=capacity;
+        }
+    }
+    if(t->buckets){
+        uint32_t key=add->b&(t->capacity-1u);
+        add->collision=t->buckets[key];t->buckets[key]=add;
+    }
+    t->count++;
+}
 static int tx_get(Tx *t,uint32_t b,uint8_t **out)
 {
     Volume *v=t->v;
@@ -1049,7 +1078,7 @@ static int tx_get(Tx *t,uint32_t b,uint8_t **out)
     p=v->host.allocate(v->host.context,sizeof(*p)+v->block);if(!p)return IFS_FS_NO_MEMORY;
     int rc=rd(v,(uint64_t)b*v->block,p->bytes,v->block);
     if(rc){v->host.release(v->host.context,p);return rc;}
-    p->b=b;p->next=t->head;t->head=p;*out=p->bytes;return IFS_FS_OK;
+    p->b=b;tx_index(t,p);p->next=t->head;t->head=p;*out=p->bytes;return IFS_FS_OK;
 }
 static int tx_raw_inode(Tx *t,uint32_t id,uint8_t **raw)
 {
