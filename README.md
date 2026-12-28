@@ -13,7 +13,22 @@
 - Treat any discovered incompatibility as a defect, even after a stable release. Keep implementation completion, original-system interoperability and release status distinct; explicitly record unverified scope and do not claim full compatibility before it is demonstrated.
 
 
-> **Current repository boundary — System V Release 4 (S5).** This repository retains the pre-separation combined engine pending extraction. Its intended scope is R4 and the assigned SCO/ISC native variants (including AFS/EAFS and long-name extensions); their existing implementation limits remain applicable. R2, pre-signature PDP-11 System V, UNIX V7, COHERENT, XENIX System V, Tandy 68000 XENIX and V7-derived XENIX now have separate repository targets. Block size and byte order remain native modes. Neither the old combined release nor its completion record establishes completion of the separated R4 provider. Its existing `sysv` identity, `SYSV.so` and installation references are historical/current combined-build names pending code and package migration; no renamed binary or new release is claimed.
+## System V family
+
+One Common V2 driver, `SYSV.so` (ID `sysv`), implements eight disk layouts. The table lists format selectors. Probe values are separate. The seven original technical references are preserved verbatim below and describe the historical extraction plan. This repository now owns their implementations and qualification.
+
+| Layout | Format selectors | Original reference |
+|---|---|---|
+| [System V Release 4 and extensions](docs/SysV-TECHNICAL-REFERENCE.md) | 3, 4, 7, 8, 11, 12, 18, 23–32 | This repository |
+| [System V Release 2](docs/SysV-R2-TECHNICAL-REFERENCE.md) | 1, 2, 5, 6, 9, 10 | [SysV-R2 at d6e0494](https://github.com/Infiltrator-Projects/Filesystem-SysV-R2/blob/d6e04940484885c01af34cf74801c86e1fbad05d/docs/SysV-R2-TECHNICAL-REFERENCE.md) |
+| [PDP-11 System V](docs/SysV-PDP11-TECHNICAL-REFERENCE.md) | 19 | [SysV-PDP11 at ae5afe3](https://github.com/Infiltrator-Projects/Filesystem-SysV-PDP11/blob/ae5afe3bcf4b92b7ea5c751cc08ceb1ac69fa921/docs/SysV-PDP11-TECHNICAL-REFERENCE.md) |
+| [COHERENT](docs/Coherent-TECHNICAL-REFERENCE.md) | 15 | [Coherent at f0c3da6](https://github.com/Infiltrator-Projects/Filesystem-Coherent/blob/f0c3da6ea27236917697160ddbdf0de9e0df31a2/docs/Coherent-TECHNICAL-REFERENCE.md) |
+| [UNIX Seventh Edition](docs/Unix-V7-TECHNICAL-REFERENCE.md) | 13, 14 | [Unix-V7 at 0fdaecf](https://github.com/Infiltrator-Projects/Filesystem-Unix-V7/blob/0fdaecf3300c6402aa9ab77cbbbaa764112ccda6/docs/Unix-V7-TECHNICAL-REFERENCE.md) |
+| [XENIX System V](docs/Xenix-SystemV-TECHNICAL-REFERENCE.md) | 16, 17 | [Xenix-SystemV at 7900fde](https://github.com/Infiltrator-Projects/Filesystem-Xenix-SystemV/blob/7900fde6047f19ff559c01e117d1b27665cfd386/docs/Xenix-SystemV-TECHNICAL-REFERENCE.md) |
+| [Tandy 68000 XENIX](docs/Xenix-V7-TECHNICAL-REFERENCE.md) | 20 | [Xenix-V7 at e194c68](https://github.com/Infiltrator-Projects/Filesystem-Xenix-V7/blob/e194c68f000f2037c85bd4767622a442d17a29a6/docs/Xenix-V7-TECHNICAL-REFERENCE.md) |
+| [V7-derived XENIX](docs/Tandy-68000-Xenix-TECHNICAL-REFERENCE.md) | 21, 22 | [Tandy-68000-Xenix at b85cedb](https://github.com/Infiltrator-Projects/Filesystem-Tandy-68000-Xenix/blob/b85cedb5967aa1b810bf95cf892451fe5ccc7ded/docs/Tandy-68000-Xenix-TECHNICAL-REFERENCE.md) |
+
+PDP-11 System V and early XENIX require explicit host options for ambiguous media. The provider tests exercise each selector at both host sector sizes. Original-system interoperability still requires independent evidence for each layout.
 
 ## Historical combined-provider implementation completion
 

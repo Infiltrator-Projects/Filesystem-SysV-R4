@@ -123,8 +123,9 @@ static void model(Media *m,unsigned operations,uint32_t seed){
 }
 static void variants(void){
     uint8_t data[713],expected[4096]={0};fill(data,sizeof data,5);memcpy(expected+3383,data,sizeof data);
+    for(unsigned sector=512;sector<=4096;sector*=8)
     for(unsigned variant=1;variant<=32;variant++){
-        Media m=medium(variant%2?512:4096,variant);IfsFsHostRuntimeV2 h=host(&m,0);OK(vol->format(&h,variant,NULL,0));
+        Media m=medium(sector,variant);IfsFsHostRuntimeV2 h=host(&m,0);OK(vol->format(&h,variant,NULL,0));
         void *v=mount(&h);OK(core->create(v,"/a",IFS_FS_ENTRY_DIRECTORY));OK(core->create(v,"/a/f",IFS_FS_ENTRY_FILE));
         OK(core->write(v,"/a/f",3383,data,sizeof data));payload(v,"/a/f",expected,sizeof expected);
         OK(meta->hardlink(v,"/a/f","/alias"));payload(v,"/alias",expected,sizeof expected);
@@ -132,14 +133,15 @@ static void variants(void){
         payload(v,"/a/g",expected,sizeof expected);OK(core->truncate(v,"/a/g",18));payload(v,"/a/g",expected,18);
         OK(core->remove(v,"/a/g"));OK(core->remove(v,"/a"));check(v);finish(&m,v);
     }
-    puts("PASS: all 32 native selectors, sparse contents, directories, hardlinks and remount");
+    puts("PASS: all 32 native selectors, sparse contents, directories, hardlinks and remount on 512- and 4096-byte sectors");
 }
 static void rename_replacement(void){
     /* Exercise the shared staged namespace path across every selector.
      * Destination hardlinks survive, last links release blocks, empty
      * directories can be replaced, cycles and nonempty targets cannot. */
+    for(unsigned sector=512;sector<=4096;sector*=8)
     for(unsigned variant=1;variant<=32;variant++){
-        Media m=medium(variant%2?512:4096,variant);
+        Media m=medium(sector,variant);
         IfsFsHostRuntimeV2 h=host(&m,0);OK(vol->format(&h,variant,NULL,0));
         void *v=mount(&h);
         OK(core->create(v,"/src",IFS_FS_ENTRY_DIRECTORY));
@@ -189,7 +191,7 @@ static void rename_replacement(void){
         OK(core->stat(v,"/dst/empty/f",&e));
         finish(&m,v);
     }
-    puts("PASS: native POSIX rename replacement across all 32 selectors");
+    puts("PASS: native POSIX rename replacement across all 32 selectors on 512- and 4096-byte sectors");
 }
 /* Independent byte-level S5L directory oracle: original 4.1.1
  * s5l_direnter writes 0xfffe for each complete prefix fragment,
