@@ -4,6 +4,7 @@
  */
 #define _POSIX_C_SOURCE 200809L
 #include <infiltratr/filesystem_module_v2.h>
+#include <infiltratr/filesystem_format_choices_v2.h>
 #include <assert.h>
 #include <dlfcn.h>
 #include <pthread.h>
@@ -121,12 +122,27 @@ static void model(Media *m,unsigned operations,uint32_t seed){
     native_oracle(m,v);check(v);finish(m,v);
     printf("PASS: %u independent model operations (%u-byte host sectors)\n",operations,m->sector);
 }
-static void variants(void){
+static void variants(const IfsFsModuleApiV2 *api){
+    const IfsFsFormatChoicesOpsV2 *ops=ifs_fs_format_choices_v2(api);assert(ops);
+    IfsFsFormatChoiceV2 c={0};
+    assert(ops->get_choice(0,NULL)==IFS_FS_INVALID);
+    assert(ops->get_choice(0,&c)==IFS_FS_INVALID);
+    c.structure_bytes=sizeof c;
+    assert(ops->get_choice(32,&c)==IFS_FS_END);
+    assert(ops->get_choice(UINT32_MAX,&c)==IFS_FS_END);
     uint8_t data[713],expected[4096]={0};fill(data,sizeof data,5);memcpy(expected+3383,data,sizeof data);
     for(unsigned sector=512;sector<=4096;sector*=8)
     for(unsigned variant=1;variant<=32;variant++){
-        Media m=medium(sector,variant);IfsFsHostRuntimeV2 h=host(&m,0);OK(vol->format(&h,variant,NULL,0));
-        void *v=mount(&h);OK(core->create(v,"/a",IFS_FS_ENTRY_DIRECTORY));OK(core->create(v,"/a/f",IFS_FS_ENTRY_FILE));
+        OK(ops->get_choice(variant-1,&c));assert(ifs_fs_format_choice_v2_valid(&c));
+        assert(c.profile.format_variant==variant);
+        Media m=medium(sector,variant);IfsFsHostRuntimeV2 h=host(&m,0);
+        if(m.option)assert(strstr(c.name,m.option));
+        OK(vol->format(&h,c.profile.format_variant,NULL,0));
+        uint32_t probed=0;OK(core->probe(&h,&probed));
+        assert(probed==c.profile.probe_variant&&probed==c.alternate_probe_variant);
+        IfsFsVolumeInfoV2 info={.structure_bytes=sizeof info};void *v=NULL;
+        OK(core->mount(&h,&v,&info));assert(v&&info.variant==probed&&info.block_bytes==c.profile.exact_block_bytes);
+        OK(core->create(v,"/a",IFS_FS_ENTRY_DIRECTORY));OK(core->create(v,"/a/f",IFS_FS_ENTRY_FILE));
         OK(core->write(v,"/a/f",3383,data,sizeof data));payload(v,"/a/f",expected,sizeof expected);
         OK(meta->hardlink(v,"/a/f","/alias"));payload(v,"/alias",expected,sizeof expected);
         OK(core->rename(v,"/a/f","/a/g"));OK(core->remove(v,"/alias"));OK(core->unmount(v));v=mount(&h);
@@ -335,7 +351,7 @@ int main(int argc,char **argv){
     meta=(const void*)ifs_fs_group_v2(a,IFS_FS_GROUP_METADATA);alloc=(const void*)ifs_fs_group_v2(a,IFS_FS_GROUP_ALLOCATION);
     defrag=(const void*)ifs_fs_group_v2(a,IFS_FS_GROUP_DEFRAG);assert(core&&vol&&meta&&alloc&&defrag);
     if(!strcmp(argv[2],"--firmware"))firmware_reader();
-    else if(!strcmp(argv[2],"--check")){assert(core->write);variants();rename_replacement();isc_long_names();sparse_tree();metrics(1);maintenance();}
+    else if(!strcmp(argv[2],"--check")){assert(core->write);variants(a);rename_replacement();isc_long_names();sparse_tree();metrics(1);maintenance();}
     else if(!strcmp(argv[2],"--metrics"))metrics(0);
     else if(!strcmp(argv[2],"--stress")){
         for(unsigned i=0;i<4;i++){Media m=medium(i%2?4096:512,3);IfsFsHostRuntimeV2 h=host(&m,0);OK(vol->format(&h,3,NULL,0));model(&m,50000,0xa921f35u+17*i);}

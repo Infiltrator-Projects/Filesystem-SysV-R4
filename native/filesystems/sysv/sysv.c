@@ -7,6 +7,7 @@
  * partition offset zero. No guessing for signatureless V7 or SCO EAFS.
  */
 #include <infiltratr/filesystem_module_v2.h>
+#include <infiltratr/filesystem_format_choices_v2.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <stdatomic.h>
@@ -2059,8 +2060,62 @@ static int profile(IfsFsFormatProfileV2 *p)
       .recommended_bytes=1048576,.maximum_bytes=(uint64_t)MAX_ZONES*1024};
     return IFS_FS_OK;
 }
-static const IfsFsFormatProfileOpsV2 format_profile={
- .header={2,sizeof(IfsFsFormatProfileOpsV2),IFS_FS_GROUP_FORMAT_PROFILE,0,IFS_FS_FORMAT_PROFILE_DEFAULT},.get_default=profile};
+/* The formatter and probe have distinct numbering.  Three layouts need
+ * an explicit host hint even when the requested selector is known. */
+static int sysv_format_choice(uint32_t index,IfsFsFormatChoiceV2 *out)
+{
+    static const struct { uint16_t block,probe; char name[80]; } variants[]={
+        {1024,1,"System V R2 LE, 1024 bytes"},
+        {1024,2,"System V R2 BE, 1024 bytes"},
+        {1024,3,"System V R4 LE, 1024 bytes"},
+        {1024,4,"System V R4 BE, 1024 bytes"},
+        {512,1,"System V R2 LE, 512 bytes"},
+        {512,2,"System V R2 BE, 512 bytes"},
+        {512,3,"System V R4 LE, 512 bytes"},
+        {512,4,"System V R4 BE, 512 bytes"},
+        {2048,1,"System V R2 LE, 2048 bytes"},
+        {2048,2,"System V R2 BE, 2048 bytes"},
+        {2048,3,"System V R4 LE, 2048 bytes"},
+        {2048,4,"System V R4 BE, 2048 bytes"},
+        {512,5,"UNIX V7 LE, 512 bytes"},
+        {512,6,"UNIX V7 PDP, 512 bytes"},
+        {512,7,"COHERENT, 512 bytes"},
+        {1024,8,"XENIX System V LE, 1024 bytes"},
+        {1024,9,"XENIX System V BE, 1024 bytes"},
+        {1024,10,"R4 ES51K LE, 1024 bytes"},
+        {512,16,"PDP-11 System V (pdp-s5-stateless), 512 bytes"},
+        {512,17,"Tandy 68000 XENIX, 512 bytes"},
+        {512,18,"V7 XENIX (xenix-v7-le), 512 bytes"},
+        {512,19,"V7 XENIX (xenix-v7-be), 512 bytes"},
+        {512,10,"R4 ES51K LE, 512 bytes"},
+        {512,11,"R4 ES51K BE, 512 bytes"},
+        {1024,11,"R4 ES51K BE, 1024 bytes"},
+        {2048,10,"R4 ES51K LE, 2048 bytes"},
+        {2048,11,"R4 ES51K BE, 2048 bytes"},
+        {1024,12,"SCO AFS, 1024 bytes"},
+        {1024,14,"SCO EAFS, 1024 bytes"},
+        {512,20,"ISC S5L, 512 bytes"},
+        {1024,20,"ISC S5L, 1024 bytes"},
+        {2048,20,"ISC S5L, 2048 bytes"},
+    };
+    if(!out||out->structure_bytes<sizeof(*out))return IFS_FS_INVALID;
+    if(index>=sizeof(variants)/sizeof(variants[0]))return IFS_FS_END;
+    *out=(IfsFsFormatChoiceV2){.structure_bytes=sizeof(*out),
+        .profile={.structure_bytes=sizeof(out->profile)}};
+    int rc=profile(&out->profile);
+    if(rc)return rc;
+    out->profile.format_variant=index+1;
+    out->profile.probe_variant=out->alternate_probe_variant=variants[index].probe;
+    out->profile.exact_block_bytes=variants[index].block;
+    out->profile.minimum_bytes=32u*variants[index].block;
+    out->profile.maximum_bytes=(uint64_t)MAX_ZONES*variants[index].block;
+    if(index+1==15)out->profile.flags&=~IFS_FS_FORMAT_ACCEPTS_LABEL;
+    copy(out->name,variants[index].name,sizeof(out->name));
+    return IFS_FS_OK;
+}
+static const IfsFsFormatChoicesOpsV2 format_profile={
+ .base={.header={2,sizeof(format_profile),IFS_FS_GROUP_FORMAT_PROFILE,0,IFS_FS_FORMAT_PROFILE_DEFAULT},
+        .get_default=profile},.get_choice=sysv_format_choice};
 #endif
 #define WRAP(name,args,call) static int name args{if(!enter())return IFS_FS_BUSY;return leave(call);}
 WRAP(probe,(const IfsFsHostRuntimeV2 *h,uint32_t *v),probe_impl(h,v))
@@ -2138,7 +2193,7 @@ static const IfsFsMetadataOpsV2 meta={.header={2,sizeof(meta),IFS_FS_GROUP_METAD
 static const IfsFsGroupHeaderV2 *group(uint32_t id,uint32_t lo,uint32_t hi)
 {if(lo>2||hi<2)return NULL;if(id==IFS_FS_GROUP_CORE)return &core.header;if(id==IFS_FS_GROUP_VOLUME)return &volume.header;if(id==IFS_FS_GROUP_METADATA)return &meta.header;if(id==IFS_FS_GROUP_ALLOCATION)return &allocation_ops.header;if(id==IFS_FS_GROUP_DEFRAG)return &defrag_ops.header;
 #ifndef IFS_BOOT_FIRMWARE
- if(id==IFS_FS_GROUP_FORMAT_PROFILE)return &format_profile.header;
+ if(id==IFS_FS_GROUP_FORMAT_PROFILE)return &format_profile.base.header;
 #endif
  return NULL;}
 static const IfsFsModuleApiV2 api={.abi_version=2,.structure_bytes=sizeof(api),.format_id="sysv",

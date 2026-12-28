@@ -243,6 +243,8 @@ jobs:
           deb="infiltrator-filesystem-sysv_${version}_amd64.deb"
           pdf="System/Resources/Documentation/Filesystem-SysV.pdf"
           so="System/Filesystems/SYSV.so"
+          dpkg-deb -x "dist/$deb" "$work/portable"
+          sha256sum "$work/portable/$so"
           for package in "dist/$deb" "$work/native/$deb"; do
             test "$(dpkg-deb -f "$package" Package)" = 'infiltrator-filesystem-sysv'
             test "$(dpkg-deb -f "$package" Version)" = "$version"
@@ -263,4 +265,4 @@ jobs:
           test ! -e "/$pdf"
           test ! -e "/$so"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
-          gh release create "v$version" --target "$GITHUB_SHA" --title "SysV v$version" --notes "Stable native Common V2 within supported System V-family profiles. 29 native selectors, historical V7/PDP/Xenix media exchange, sparse relocation, independent recovery, optimized directory and inode scans. ISC S5L, logged mutation and physical BOOT remain outside qualified scope." "dist/$deb" "$run"
+          gh release create "v$version" --target "$GITHUB_SHA" --title "SysV v$version" --notes "Stable native Common V2 within supported System V-family profiles. 32 enumerated native format selectors, historical V7/PDP/Xenix media exchange, sparse relocation, independent recovery, optimized directory and inode scans. Original-system ISC S5L write interoperability, logged mutation and physical BOOT remain outside qualified scope." "dist/$deb" "$run"
