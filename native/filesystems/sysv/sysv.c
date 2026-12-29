@@ -6,6 +6,7 @@
  * Initial profile accepts clean, conventional 14-byte-name volumes at
  * partition offset zero. No guessing for signatureless V7 or SCO EAFS.
  */
+#include <infiltratr/filesystem_partition_provider_v2.h>
 #include <infiltratr/filesystem_module_v2.h>
 #include <infiltratr/filesystem_format_choices_v2.h>
 #include <stdint.h>
@@ -2196,11 +2197,14 @@ static const IfsFsGroupHeaderV2 *group(uint32_t id,uint32_t lo,uint32_t hi)
  if(id==IFS_FS_GROUP_FORMAT_PROFILE)return &format_profile.base.header;
 #endif
  return NULL;}
-static const IfsFsModuleApiV2 api={.abi_version=2,.structure_bytes=sizeof(api),.format_id="sysv",
+static const IfsPartitionModuleV2 api = {
+    {.abi_version=2,.structure_bytes=sizeof(api),.format_id="sysv",
     .runtime_profiles = IFS_FS_PROFILE_HOSTED | IFS_FS_PROFILE_FREESTANDING | IFS_FS_PROFILE_FIRMWARE,
  .group_mask=IFS_FS_GROUP_BIT(IFS_FS_GROUP_CORE)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_VOLUME)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_METADATA)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_ALLOCATION)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_DEFRAG)
 #ifndef IFS_BOOT_FIRMWARE
  |IFS_FS_GROUP_BIT(IFS_FS_GROUP_FORMAT_PROFILE)
 #endif
- ,.query_group=group};
-__attribute__((visibility("default")))const IfsFsModuleApiV2 *infiltrator_filesystem_api_v2(void){return &api;}
+ ,.query_group=group},
+    IFS_PARTITION_PROVIDER_V2
+};
+__attribute__((visibility("default")))const IfsFsModuleApiV2 *infiltrator_filesystem_api_v2(void){return &api.base;}
