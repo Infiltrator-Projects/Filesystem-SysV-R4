@@ -6,7 +6,7 @@
  * Initial profile accepts clean, conventional 14-byte-name volumes at
  * partition offset zero. No guessing for signatureless V7 or SCO EAFS.
  */
-#include <infiltratr/filesystem_partition_provider_v2.h>
+#include "filesystem_partition_provider_v2.h"
 #include <infiltratr/filesystem_module_v2.h>
 #include <infiltratr/filesystem_format_choices_v2.h>
 #include <stdint.h>
