@@ -1,5 +1,26 @@
 # Filesystem-SysV-R4
 
+## Offline engineering handbook
+
+The [System V Release 4 handbook](docs/SysV.pdf) explores **S5 with aligned counters**. Its 54 pages include a worked image, annotated source, field tables, I/O traces, recovery exercises and a linked index.
+
+The lab pins the provider source at [d0556e03dfdb](https://github.com/Infiltrator-Projects/Filesystem-SysV-R4/tree/d0556e03dfdb11620e93dd2aa7742e86362c2933). It exercises the stated geometry. The project’s qualification limits still apply.
+
+Save the original PDF and extract the attached `workshop.zip`. With the Linux development tools listed in the lab, run these commands from the checkout root using a fresh study directory.
+
+```sh
+mkdir study
+pdfdetach -save 1 -o study/workshop.zip docs/SysV.pdf
+cd study
+unzip -q workshop.zip
+sh run.sh
+cmp fresh.img empty.img
+python3 construct.py example
+cmp example.img specimen.img
+```
+
+The independent Python formatter calculates the empty image from geometry alone. The placement exercise also builds the example directly from recorded sector contents. The separate compiled exercise calculates the layout through the formatter. Both work on new regular files without network access. See `START.txt` and `ORIGIN` in the attachment for prerequisites and source revisions.
+
 ## Mandatory original operating-system compatibility
 
 **Modern implementation; original filesystem behaviour; complete native compatibility.** This is a binding engineering requirement for this provider, not a claim that qualification is already complete.

@@ -25,11 +25,13 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends poppler-utils
           cmp docs/SysV.pdf preview/Filesystem-SysV.pdf
-          pdfinfo docs/SysV.pdf | grep -E '^Pages:[[:space:]]+15$'
+          pdfinfo docs/SysV.pdf | grep -E '^Pages:[[:space:]]+54$'
           pdftotext docs/SysV.pdf build/manual.txt
           grep -F "Version $(cat VERSION)" build/manual.txt
-          pdftoppm -f 15 -l 15 -r 100 -png docs/SysV.pdf build/manual
-          test -s build/manual-15.png
+          pdfdetach -save 1 -o build/workshop.zip docs/SysV.pdf
+          echo "bca8ac8a71936a9b642d6a4af58e0f5e17c193a86581db3af230bbdc40bea024  build/workshop.zip" | sha256sum -c -
+          pdftoppm -f 54 -l 54 -r 100 -png docs/SysV.pdf build/manual
+          test -s build/manual-54.png
       - name: New independent model and native resource qualification
         run: make qualify-new stress-new concurrent-new
       - name: Compare native resource counts against the untouched starting provider
