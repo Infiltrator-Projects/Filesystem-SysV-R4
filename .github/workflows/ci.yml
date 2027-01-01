@@ -243,8 +243,8 @@ jobs:
           chmod +x "$run"
           "$run" --profile aggressive --system-package-mode --build-only --output "$work/native"
           deb="filesystem-sysv_${version}_amd64.deb"
-          pdf="System/Resources/Documentation/Filesystem-SysV.pdf"
-          so="System/Filesystems/SYSV.so"
+          pdf="System/Resources/Manuals/Filesystems/SysV.pdf"
+          so="System/Libraries/Filesystems/SysV.so"
           dpkg-deb -x "dist/$deb" "$work/portable"
           sha256sum "$work/portable/$so"
           for package in "dist/$deb" "$work/native/$deb"; do
