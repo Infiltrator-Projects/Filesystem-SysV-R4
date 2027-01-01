@@ -242,13 +242,13 @@ jobs:
           sed -e "s|@REPOSITORY@|$GITHUB_REPOSITORY|g" -e "s/@SOURCE@/$GITHUB_SHA/g" -e "s/@COMMON@/$common/g" -e "s/@SOURCE_HASH@/$source_hash/g" -e "s/@COMMON_HASH@/$common_hash/g" -e "s/@VERSION@/$version/g" scripts/installer.in > "$run"
           chmod +x "$run"
           "$run" --profile aggressive --system-package-mode --build-only --output "$work/native"
-          deb="infiltrator-filesystem-sysv_${version}_amd64.deb"
+          deb="filesystem-sysv_${version}_amd64.deb"
           pdf="System/Resources/Documentation/Filesystem-SysV.pdf"
           so="System/Filesystems/SYSV.so"
           dpkg-deb -x "dist/$deb" "$work/portable"
           sha256sum "$work/portable/$so"
           for package in "dist/$deb" "$work/native/$deb"; do
-            test "$(dpkg-deb -f "$package" Package)" = 'infiltrator-filesystem-sysv'
+            test "$(dpkg-deb -f "$package" Package)" = 'filesystem-sysv'
             test "$(dpkg-deb -f "$package" Version)" = "$version"
             test "$(dpkg-deb -f "$package" Architecture)" = amd64
             expected=$(printf './%s\n' "$pdf" "$so" | sort)
@@ -263,7 +263,7 @@ jobs:
           sudo dpkg -i "$work/native/$deb"
           cmp "docs/SysV.pdf" "/$pdf"
           cmp "$work/extract/$so" "/$so"
-          sudo dpkg --purge infiltrator-filesystem-sysv
+          sudo dpkg --purge filesystem-sysv
           test ! -e "/$pdf"
           test ! -e "/$so"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
