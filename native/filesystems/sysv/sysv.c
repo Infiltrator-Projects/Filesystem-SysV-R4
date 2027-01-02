@@ -2152,17 +2152,67 @@ WRAP(plan_file,(void *p,const char *s,uint32_t pol,void **o),plan_impl(p,s,pol,o
 WRAP(execute,(void *p,void *pl,uint64_t *m),execute_impl(p,pl,m))
 WRAP(verify,(void *p,void *pl),verify_impl(p,pl))
 #endif
-static const IfsFsCoreOpsV2 core={
- .header={2,sizeof(core),IFS_FS_GROUP_CORE,0,IFS_FS_CORE_PROBE|IFS_FS_CORE_MOUNT|IFS_FS_CORE_STAT|IFS_FS_CORE_LIST|IFS_FS_CORE_READ
+#include "filesystem_identity_v2.h"
+
+/* Check the signed S5/Xenix locations first. For unsigned V7 media require
+ * corroborating root inode and superblock evidence. */
+static int identify_format_v2(const IfsFsHostRuntimeV2 *h)
+{
+    static const uint32_t offsets[] = {512u, 9728u, 15872u, 18944u};
+    uint8_t b[512];
+    for (unsigned i = 0; i < 4; ++i) {
+        int rc = ifs_id_read(h, offsets[i], b, sizeof b);
+        if (rc == IFS_FS_NOT_FOUND) continue;
+        if (rc) return rc;
+        const uint32_t le = ifs_id_le32(b+504), be = ifs_id_be32(b+504);
+        if (le == 0xfd187e20u || le == 0xfd187e21u ||
+            be == 0xfd187e20u || be == 0xfd187e21u) return IFS_FS_OK;
+        if (i) continue;
+        if (ifs_id_be32(b+496) == 0x002b5544u && ifs_id_be32(b+500) == 1u)
+            return IFS_FS_OK;
+        if ((ifs_id_bytes(b+484,"noname",6) || ifs_id_bytes(b+484,"xxxxx ",6)) &&
+            (ifs_id_bytes(b+490,"nopack",6) || ifs_id_bytes(b+490,"xxxxx\n",6)))
+            return IFS_FS_OK;
+        /* V7, pre-signature S5 and early Xenix share a family. Establish
+         * that family without guessing which clean-state byte is writable. */
+        for (unsigned order = 0; order <= 2; ++order) {
+            const uint32_t first = u16(b, order), blocks = u32(b+2, order);
+            if (first <= 2u || blocks <= first || blocks > h->volume_bytes/512u ||
+                u16(b+6, order) > 50u || u16(b+208, order) > 100u) continue;
+            uint8_t root[16], dots[32];
+            rc = ifs_id_read(h, 1088u, root, sizeof root);
+            if (rc) return rc;
+            const uint32_t data = u24(root+12, order);
+            if ((u16(root, order) & 0170000u) != 0040000u ||
+                u16(root+2, order) < 2u || u32(root+8, order) < sizeof dots ||
+                data < first || data >= blocks) continue;
+            rc = ifs_id_read(h, (uint64_t)data*512u, dots, sizeof dots);
+            if (rc) return rc;
+            if (u16(dots, order) == 2u && u16(dots+16, order) == 2u &&
+                ifs_id_bytes(dots+2, ".\0", 2) && ifs_id_bytes(dots+18, "..\0", 3))
+                return IFS_FS_OK;
+        }
+    }
+    int rc = ifs_id_read(h, 2040u, b, 4);
+    if (rc) return rc;
+    return ifs_id_le32(b) == 0x002b5544u || ifs_id_be32(b) == 0x002b5544u ?
+           IFS_FS_OK : IFS_FS_NOT_FOUND;
+}
+
+static const IfsFsIdentityCoreV2 core={
+    {
+        .header={2,sizeof(core),IFS_FS_GROUP_CORE,0,IFS_FS_CORE_PROBE|IFS_FS_CORE_MOUNT|IFS_FS_CORE_STAT|IFS_FS_CORE_LIST|IFS_FS_CORE_READ
 #ifndef IFS_BOOT_FIRMWARE
- |IFS_FS_CORE_WRITE|IFS_FS_CORE_CREATE|IFS_FS_CORE_REMOVE|IFS_FS_CORE_RENAME|IFS_FS_CORE_TRUNCATE
+        |IFS_FS_CORE_WRITE|IFS_FS_CORE_CREATE|IFS_FS_CORE_REMOVE|IFS_FS_CORE_RENAME|IFS_FS_CORE_TRUNCATE
 #endif
- },
- .probe=probe,.mount=mount,.unmount=unmount,.stat=stat_path,.directory_entry=list_path,.read=read_path
+        },
+        .probe=probe,.mount=mount,.unmount=unmount,.stat=stat_path,.directory_entry=list_path,.read=read_path
 #ifndef IFS_BOOT_FIRMWARE
- ,.write=write_path,.truncate=truncate_path,.create=create_path,.remove=remove_path,.rename=rename_path
+        ,.write=write_path,.truncate=truncate_path,.create=create_path,.remove=remove_path,.rename=rename_path
 #endif
- };
+    },
+    IFS_FS_IDENTITY_TAG_V2, identify_format_v2
+};
 static const IfsFsVolumeOpsV2 volume={.header={2,sizeof(volume),IFS_FS_GROUP_VOLUME,0,IFS_FS_VOLUME_QUERY|IFS_FS_VOLUME_LABEL_GET|IFS_FS_VOLUME_CHECK|IFS_FS_VOLUME_SCRUB
 #ifndef IFS_BOOT_FIRMWARE
  |IFS_FS_VOLUME_FORMAT|IFS_FS_VOLUME_SYNC|IFS_FS_VOLUME_LABEL_SET|IFS_FS_VOLUME_REPAIR
@@ -2192,7 +2242,7 @@ static const IfsFsMetadataOpsV2 meta={.header={2,sizeof(meta),IFS_FS_GROUP_METAD
 #endif
  };
 static const IfsFsGroupHeaderV2 *group(uint32_t id,uint32_t lo,uint32_t hi)
-{if(lo>2||hi<2)return NULL;if(id==IFS_FS_GROUP_CORE)return &core.header;if(id==IFS_FS_GROUP_VOLUME)return &volume.header;if(id==IFS_FS_GROUP_METADATA)return &meta.header;if(id==IFS_FS_GROUP_ALLOCATION)return &allocation_ops.header;if(id==IFS_FS_GROUP_DEFRAG)return &defrag_ops.header;
+{if(lo>2||hi<2)return NULL;if(id==IFS_FS_GROUP_CORE)return &core.base.header;if(id==IFS_FS_GROUP_VOLUME)return &volume.header;if(id==IFS_FS_GROUP_METADATA)return &meta.header;if(id==IFS_FS_GROUP_ALLOCATION)return &allocation_ops.header;if(id==IFS_FS_GROUP_DEFRAG)return &defrag_ops.header;
 #ifndef IFS_BOOT_FIRMWARE
  if(id==IFS_FS_GROUP_FORMAT_PROFILE)return &format_profile.base.header;
 #endif
